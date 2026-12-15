@@ -1,0 +1,151 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { deckPath, queues, search } from '../core/card.ts'
+import { toDay } from '../core/schedule.ts'
+import type { Db, Deck } from '../core/types.ts'
+import { CardPage } from './CardPage.tsx'
+import { CardList, DeckPage } from './DeckPage.tsx'
+import { StoreContext, useStore, type Page, type Store } from './store.ts'
+import { Study } from './Study.tsx'
+import { TemplatesPage } from './TemplatesPage.tsx'
+import { TrashPage } from './TrashPage.tsx'
+
+const fail = (e: unknown) => alert(`Could not save or load your data.\n\n${e instanceof Error ? e.message : e}`)
+
+export function App() {
+  const [db, setDb] = useState<Db>()
+  const [page, setPage] = useState<Page>({ name: 'home' })
+  const [query, setQuery] = useState('')
+  const [day, setDay] = useState(() => toDay(new Date()))
+
+  const reload = () => window.api.load().then(setDb, fail)
+  useEffect(() => {
+    reload()
+    const timer = setInterval(() => setDay(toDay(new Date())), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+
+  const go = useCallback((next: Page) => {
+    setQuery('')
+    setPage(next)
+  }, [])
+  const save = useCallback<Store['save']>((kind, doc) => {
+    setDb((old) => old && { ...old, [kind]: { ...old[kind], [doc.id]: doc } })
+    window.api.put(kind, doc).catch(fail)
+  }, [])
+  const remove = useCallback<Store['remove']>((refs) => {
+    setDb((old) => {
+      if (!old) return old
+      const next = { deck: { ...old.deck }, card: { ...old.card }, template: { ...old.template } }
+      for (const { kind, id } of refs) delete next[kind][id]
+      return next
+    })
+    window.api.remove(refs).catch(fail)
+  }, [])
+  const store = useMemo(() => db && { db, day, go, save, remove }, [db, day, go, save, remove])
+  if (!store) return null
+
+  const runImport = async () => {
+    try {
+      const message = await window.api.import()
+      if (!message) return
+      setPage({ name: 'home' })
+      await reload()
+      alert(message)
+    } catch (e) {
+      alert(`Import failed.\n\n${e instanceof Error ? e.message.replace(/^Error invoking.*?Error: /, '') : e}`)
+    }
+  }
+
+  return (
+    <StoreContext value={store}>
+      <Sidebar page={page} query={query} setQuery={setQuery} runImport={runImport} />
+      <main>{query.trim() ? <Results query={query} /> : <Current page={page} />}</main>
+    </StoreContext>
+  )
+}
+
+function Current({ page }: { page: Page }) {
+  switch (page.name) {
+    case 'deck': return <DeckPage key={page.id} id={page.id} />
+    case 'card': return <CardPage key={page.id ?? 'new'} {...page} />
+    case 'study': return <Study key={`${page.mode} ${page.deckId}`} mode={page.mode} deckId={page.deckId} />
+    case 'templates': return <TemplatesPage id={page.id} />
+    case 'trash': return <TrashPage />
+    case 'home': return <p className="empty">Choose a deck, create one, or import a .mochi file.</p>
+  }
+}
+
+function Results({ query }: { query: string }) {
+  const { db, day } = useStore()
+  const cards = useMemo(() => search(db, query), [db, query])
+  return (
+    <section>
+      <h1>{cards.length} {cards.length === 1 ? 'card' : 'cards'} found</h1>
+      <CardList key={query} cards={cards} day={day} showDeck />
+    </section>
+  )
+}
+
+type SidebarProps = { page: Page; query: string; setQuery: (q: string) => void; runImport: () => void }
+
+function Sidebar({ page, query, setQuery, runImport }: SidebarProps) {
+  const { db, day, go, save } = useStore()
+  const counts = useMemo(() => queues(db, day), [db, day])
+  const dueByDeck = useMemo(() => {
+    const out: Record<string, number> = {}
+    for (const { card } of [...counts.due, ...counts.missed])
+      for (const deck of deckPath(card.deckId, db.deck)) out[deck.id] = (out[deck.id] ?? 0) + 1
+    return out
+  }, [counts, db])
+
+  const decks = Object.values(db.deck).filter((d) => deckPath(d.id, db.deck).every((p) => !p.trashed))
+  const children = (parentId?: string) =>
+    decks
+      .filter((d) => (db.deck[d.parentId ?? ''] ? d.parentId : undefined) === parentId)
+      .sort((a, b) => a.sort - b.sort || a.name.localeCompare(b.name))
+
+  const addDeck = () => {
+    const deck: Deck = { id: crypto.randomUUID(), name: '', sort: decks.length }
+    save('deck', deck)
+    go({ name: 'deck', id: deck.id })
+  }
+  const item = (label: string, target: Page, count?: number) => (
+    <button className="nav" aria-current={!query && page.name === target.name && !('deckId' in page && page.deckId) &&
+      (!('mode' in target) || ('mode' in page && page.mode === target.mode))} onClick={() => go(target)}>
+      <span>{label}</span>
+      {!!count && <b>{count}</b>}
+    </button>
+  )
+  const tree = (parentId?: string) => {
+    const list = children(parentId)
+    return !!list.length && (
+      <ul>
+        {list.map((d) => (
+          <li key={d.id}>
+            <button className={`nav ${d.archived ? 'dim' : ''}`} aria-current={!query && page.name === 'deck' && page.id === d.id}
+              onClick={() => go({ name: 'deck', id: d.id })}>
+              <span>{d.name || 'Untitled deck'}</span>
+              {!!dueByDeck[d.id] && <b>{dueByDeck[d.id]}</b>}
+            </button>
+            {tree(d.id)}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+
+  return (
+    <aside>
+      <input type="search" placeholder="Search cards" aria-label="Search cards" value={query} onChange={(e) => setQuery(e.target.value)} />
+      {item('Review', { name: 'study', mode: 'due' }, counts.due.length + counts.missed.length)}
+      {item('New cards', { name: 'study', mode: 'fresh' }, counts.fresh.length)}
+      <h2>Decks <button onClick={addDeck} aria-label="New deck" title="New deck">+</button></h2>
+      <nav>{tree()}</nav>
+      <footer>
+        {item('Templates', { name: 'templates' })}
+        {item('Trash', { name: 'trash' })}
+        <button className="nav" onClick={runImport}>Import .mochi file</button>
+      </footer>
+    </aside>
+  )
+}
