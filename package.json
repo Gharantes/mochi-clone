@@ -8,9 +8,11 @@
     "dev": "electron-vite dev",
     "build": "tsc --noEmit && electron-vite build",
     "start": "npm run build && electron .",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.ts"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.ts",
+    "release": "electron scripts/release/main.ts"
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "fflate": "^0.8.4",
     "markdown-it": "^15.1.0",
     "react": "^19.3.1",
@@ -24,8 +26,28 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
+  },
+  "build": {
+    "appId": "com.gharantes.mochi-clone",
+    "productName": "Mochi Clone",
+    "artifactName": "${name}-${os}.${ext}",
+    "files": [
+      "out"
+    ],
+    "linux": {
+      "target": "AppImage"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "Gharantes",
+      "repo": "mochi-clone"
+    }
   }
 }

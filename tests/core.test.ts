@@ -4,7 +4,7 @@ import { strToU8, zipSync } from 'fflate'
 import { cardName, fillTemplate, queues, search, tracks } from '../src/core/card.ts'
 import { addDays, forget, learn, remember, toDay } from '../src/core/schedule.ts'
 import type { Card, Db } from '../src/core/types.ts'
-import { parseMochi } from '../src/main/mochi.ts'
+import { parseMochi, writeMochi } from '../src/main/mochi.ts'
 
 const D = '2026-01-31'
 const card = (over: Partial<Card> = {}): Card => ({
@@ -114,4 +114,37 @@ test('imports a .mochi file', () => {
   assert.equal(out.templates[0].fields[0].multiline, true)
   assert.equal(out.decks.find((d) => d.id === loose.deckId)?.name, 'Imported cards')
   assert.throws(() => parseMochi(zipSync({ 'data.json': strToU8('{"~:version":1}') })), /version/)
+})
+
+test('an exported .mochi file imports back unchanged', () => {
+  const review = { date: D, due: addDays(D, 2), interval: 1.5, remembered: false, rereview: true, duration: 900 }
+  const media = new Map([['0a1b.png', new Uint8Array([1, 2])]])
+  const first = parseMochi(writeMochi({
+    decks: [
+      { id: 'd', name: 'Ação', sort: 0, templateId: 't' },
+      { id: 'sub', name: 'Sub', sort: 1, parentId: 'd', archived: true, trashed: true }
+    ],
+    templates: [{ id: 't', name: 'T', content: '<<Q>>', fields: [
+      { id: 'name', name: 'Q', type: 'text', multiline: true }, { id: 'ok', name: 'Ok', type: 'boolean' }, { id: 'n', name: 'N', type: 'number' }
+    ] }],
+    cards: [
+      card({ content: '~:x ^y {{1::a}} ![](@media/0a1b.png)', pos: 'a', createdAt: 5, updatedAt: 6, archived: true,
+        reviews: { '': [review], reverse: [review], '1': [review, review] }, missed: { '': true, reverse: true, '1': true, '2': false } }),
+      card({ id: 'c2', deckId: 'sub', templateId: 't', content: '', fields: { name: 'Hi', ok: false, n: 1.5 }, trashed: true })
+    ],
+    media
+  }))
+  const [a, b] = first.cards
+  const [stored] = first.media.keys()
+  assert.deepEqual(first.media.get(stored), new Uint8Array([1, 2]))
+  assert.equal(a.content, `~:x ^y {{1::a}} ![](@media/${stored})`)
+  assert.deepEqual(a.reviews, { '': [review], reverse: [review], '1': [review, review] })
+  assert.deepEqual(a.missed, { '': true, reverse: true, '1': true, '2': false })
+  assert.deepEqual([a.deckId, a.pos, a.createdAt, a.updatedAt, a.archived, a.trashed], ['d', 'a', 5, 6, true, false])
+  assert.deepEqual([b.deckId, b.templateId, b.fields, b.trashed], ['sub', 't', { name: 'Hi', ok: false, n: 1.5 }, true])
+  assert.deepEqual(first.decks.map((d) => [d.id, d.name, d.parentId, d.templateId, d.archived, d.trashed]),
+    [['d', 'Ação', undefined, 't', false, false], ['sub', 'Sub', 'd', undefined, true, true]])
+  assert.deepEqual(first.templates[0].fields.map((f) => [f.id, f.type, f.multiline]),
+    [['name', 'text', true], ['ok', 'boolean', false], ['n', 'number', false]])
+  assert.deepEqual(parseMochi(writeMochi(first)), first)
 })

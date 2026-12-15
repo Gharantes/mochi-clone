@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { extname } from 'node:path'
-import { strFromU8, unzipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate'
 import transit from 'transit-js'
 import { toDay } from '../core/schedule.ts'
-import type { Card, Deck, Review, Template } from '../core/types.ts'
+import type { Card, Day, Deck, Review, Template } from '../core/types.ts'
 
 export type MochiFile = { decks: Deck[]; cards: Card[]; templates: Template[]; media: Map<string, Uint8Array> }
 
@@ -135,4 +135,93 @@ export function parseMochi(bytes: Uint8Array): MochiFile {
     }
   })
   return { decks, cards, templates, media }
+}
+
+const key = (name: string) => transit.keyword(name)
+const ref = (id?: string) => (id ? key(id) : undefined)
+const stamp = (ms: number) => transit.tagged('dt', ms)
+// Noon keeps the same calendar day in nearby time zones.
+const noon = (day: Day) => stamp(new Date(`${day}T12:00`).getTime())
+
+/** Builds a Transit map with keyword keys, skipping undefined values. */
+const record = (o: Raw) => transit.map(Object.entries(o).flatMap(([k, v]) => (v === undefined ? [] : [key(k), v])))
+
+/** Builds a Transit map of the numbered cloze tracks. */
+const clozes = <T>(tracks: Record<string, T>, write: (v: T) => unknown) =>
+  transit.map(Object.entries(tracks).flatMap(([track, v]) => (/^\d+$/.test(track) ? [Number(track), write(v)] : [])))
+
+const writeReviews = (reviews: Review[] = []) =>
+  reviews.map((r) =>
+    record({
+      date: noon(r.date),
+      due: noon(r.due),
+      interval: r.interval,
+      'remembered?': r.remembered,
+      'rereview?': !!r.rereview,
+      duration: r.duration
+    })
+  )
+
+/** Writes a .mochi file that parseMochi can read back. */
+export function writeMochi({ decks, cards, templates, media }: MochiFile): Uint8Array {
+  const root = record({
+    version: 2,
+    templates: templates.map((t) =>
+      record({
+        id: key(t.id),
+        name: t.name,
+        content: t.content,
+        fields: record(
+          Object.fromEntries(
+            t.fields.map((f, i) => [
+              f.id,
+              record({
+                id: key(f.id),
+                name: f.name,
+                type: key(f.type),
+                pos: String(i).padStart(4, '0'),
+                options: record({ 'multi-line?': !!f.multiline })
+              })
+            ])
+          )
+        )
+      })
+    ),
+    decks: decks.map((d) =>
+      record({
+        id: key(d.id),
+        name: d.name,
+        'parent-id': ref(d.parentId),
+        'template-id': ref(d.templateId),
+        sort: d.sort,
+        'archived?': !!d.archived,
+        'trashed?': !!d.trashed
+      })
+    ),
+    cards: cards.map((c) =>
+      record({
+        id: key(c.id),
+        'deck-id': key(c.deckId),
+        'template-id': ref(c.templateId),
+        content: c.content,
+        fields: record(
+          Object.fromEntries(Object.entries(c.fields).map(([id, value]) => [id, record({ id: key(id), value })]))
+        ),
+        pos: c.pos,
+        'archived?': !!c.archived,
+        'trashed?': !!c.trashed,
+        'created-at': stamp(c.createdAt),
+        'updated-at': stamp(c.updatedAt),
+        reviews: writeReviews(c.reviews['']),
+        'reverse-reviews': writeReviews(c.reviews.reverse),
+        'cloze/reviews': clozes(c.reviews, writeReviews),
+        'needs-rereview?': !!c.missed[''],
+        'reverse/needs-rereview?': !!c.missed.reverse,
+        'cloze/needs-rereview?': clozes(c.missed, Boolean)
+      })
+    )
+  })
+  const files: Zippable = { 'data.json': strToU8(transit.writer('json').write(root)) }
+  for (const [name, body] of media) files[name] = [body, { level: 0 }]
+  return zipSync(files)
 }

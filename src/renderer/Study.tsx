@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { cardText, hasHidden, queues, sides, type Item } from '../core/card.ts'
 import { forget, learn, remember } from '../core/schedule.ts'
 import type { Card } from '../core/types.ts'
+import { CardMenu } from './CardModal.tsx'
 import { Markdown } from './Markdown.tsx'
 import { useStore } from './store.ts'
 import { Icon } from './ui.tsx'
@@ -25,6 +26,7 @@ export function Study({ mode, deckId }: { mode: 'fresh' | 'due'; deckId?: string
     seen.current.set(keyOf(item), turn)
     setTurn(turn + 1)
   }
+  const edit = () => item && open({ id: item.card.id, deckId: item.card.deckId, edit: true })
   const back = () => go(deckId ? { name: 'deck', id: deckId } : { name: 'home' })
 
   if (!item) {
@@ -45,17 +47,16 @@ export function Study({ mode, deckId }: { mode: 'fresh' | 'due'; deckId?: string
         <span className="path"><button className="ghost" title="Go to deck" onClick={() => go({ name: 'deck', id: item.card.deckId })}><Icon name="deck" /> {db.deck[item.card.deckId]?.name || 'Untitled deck'}</button></span>
         <span className="space" />
         <span>{mode === 'fresh' ? 'New' : missedRound ? 'Missed' : 'Review'}: {items.length} left</span>
-        <button onClick={() => open({ id: item.card.id, deckId: item.card.deckId, edit: true })}><Icon name="edit" /> Edit</button>
       </header>
       <progress aria-label="Progress" value={turn} max={turn + items.length} />
-      <Flashcard key={`${keyOf(item)} ${turn}`} text={cardText(item.card, db.template)} track={item.track} isNew={mode === 'fresh'} answer={answer} />
+      <Flashcard key={`${keyOf(item)} ${turn}`} card={item.card} edit={edit} text={cardText(item.card, db.template)} track={item.track} isNew={mode === 'fresh'} answer={answer} />
     </section>
   )
 }
 
-type FlashcardProps = { text: string; track: string; isNew: boolean; answer: (change?: typeof learn) => void }
+type FlashcardProps = { card: Card; edit: () => void; text: string; track: string; isNew: boolean; answer: (change?: typeof learn) => void }
 
-function Flashcard({ text, track, isNew, answer }: FlashcardProps) {
+function Flashcard({ card, edit, text, track, isNew, answer }: FlashcardProps) {
   const all = sides(text)
   const [shown, setShown] = useState(1)
   const [revealed, setRevealed] = useState(false)
@@ -68,13 +69,14 @@ function Flashcard({ text, track, isNew, answer }: FlashcardProps) {
     else if (finished && isNew && (key === ' ' || key === '2')) answer(learn)
     else if (finished && !isNew && key === '1') answer(forget)
     else if (finished && !isNew && key === '2') answer(remember)
+    else if (key === 'e') edit()
     else return false
     return true
   }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
-      if ((e.target as HTMLElement).closest('input, textarea, select, audio, video') || document.querySelector('dialog[open]')) return
+      if ((e.target as HTMLElement).closest('input, textarea, select, audio, video') || document.querySelector('dialog[open], :popover-open')) return
       if (e.key === ' ' && (e.target as HTMLElement).closest('button')) return
       if (run(e.key)) e.preventDefault()
     }
@@ -84,6 +86,7 @@ function Flashcard({ text, track, isNew, answer }: FlashcardProps) {
   return (
     <>
       <div className="card" aria-live="polite">
+        <CardMenu card={card} onEdit={edit} />
         {all.slice(0, shown).map((side, i) => <Markdown key={i} text={side} track={track} revealed={revealed} />)}
       </div>
       <div className="answers">

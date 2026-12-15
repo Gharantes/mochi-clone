@@ -4,7 +4,7 @@ import type { Card, Field, FieldValue } from '../core/types.ts'
 import { cardStatus } from './DeckPage.tsx'
 import { Markdown } from './Markdown.tsx'
 import { useStore, type CardTarget } from './store.ts'
-import { Icon, Menu } from './ui.tsx'
+import { ContextMenu, Icon, Menu, type Point } from './ui.tsx'
 
 const SAVE_MODES = {
   save: ['Save', 'Save the card and show it.'],
@@ -116,16 +116,7 @@ export function CardModal({ target, close }: { target: CardTarget; close: () => 
         <p className="empty">This card no longer exists.</p>
       ) : !draft ? (
         <>
-          <div className="corner">
-            <Menu label="Card options" icon="dots" className="ghost">
-              <button onClick={() => edit(card)}><Icon name="edit" /><span>Edit</span><kbd>E</kbd></button>
-              <button onClick={() => saveNow({ archived: !card.archived })}><Icon name="archive" /><span>{card.archived ? 'Unarchive' : 'Archive'}</span></button>
-              <button onClick={() => {
-                saveNow({ trashed: true })
-                close()
-              }}><Icon name="trash" /><span>Move to Trash</span></button>
-            </Menu>
-          </div>
+          <CardMenu card={card} onEdit={() => edit(card)} onTrash={close} />
           <div className="sides">{sides(cardText(card, db.template)).map((side, i) => <Markdown key={i} text={side} />)}</div>
           <footer><Placement card={card} onChange={saveNow} /><span className="space" /><small className="status">{cardStatus(card, db.template, day)}</small></footer>
         </>
@@ -161,6 +152,43 @@ export function CardModal({ target, close }: { target: CardTarget; close: () => 
         </div>
       )}
     </dialog>
+  )
+}
+
+type CardActionsProps = { card: Card; onEdit: () => void; onTrash?: () => void }
+
+/** The options button in the corner of a card. */
+export const CardMenu = (props: CardActionsProps) => (
+  <div className="corner"><Menu label="Card options" icon="dots" className="ghost"><CardActions {...props} /></Menu></div>
+)
+
+/** The card options, opened at the pointer each time `at` changes. */
+export function CardContextMenu({ card, at }: { card: Card; at: Point }) {
+  const { open } = useStore()
+  const edit = () => open({ id: card.id, deckId: card.deckId, edit: true })
+  return (
+    <ContextMenu at={at} onKeyDown={(e) => {
+      if (e.key !== 'e' || e.ctrlKey || e.metaKey || e.altKey) return
+      e.preventDefault()
+      edit()
+    }}>
+      <CardActions card={card} onEdit={edit} />
+    </ContextMenu>
+  )
+}
+
+function CardActions({ card, onEdit, onTrash }: CardActionsProps) {
+  const { save } = useStore()
+  const saveNow = (patch: Partial<Card>) => save('card', { ...card, ...patch, updatedAt: Date.now() })
+  return (
+    <>
+      <button onClick={onEdit}><Icon name="edit" /><span>Edit</span><kbd>E</kbd></button>
+      <button onClick={() => saveNow({ archived: !card.archived })}><Icon name="archive" /><span>{card.archived ? 'Unarchive' : 'Archive'}</span></button>
+      <button onClick={() => {
+        saveNow({ trashed: true })
+        onTrash?.()
+      }}><Icon name="trash" /><span>Move to Trash</span></button>
+    </>
   )
 }
 

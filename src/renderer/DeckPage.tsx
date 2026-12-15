@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { byPosition, cardName, cardText, deckPath, queues, sides, tracks } from '../core/card.ts'
-import type { Card, Day, Db } from '../core/types.ts'
-import { TemplatePicker } from './CardModal.tsx'
+import type { Card, Day, Db, Deck } from '../core/types.ts'
+import { CardContextMenu, TemplatePicker } from './CardModal.tsx'
 import { Markdown } from './Markdown.tsx'
 import { useStore } from './store.ts'
 import { newTemplate } from './TemplatesPage.tsx'
-import { Icon, Menu } from './ui.tsx'
+import { Icon, Menu, type Point } from './ui.tsx'
 
 export function DeckPage({ id }: { id: string }) {
   const { db, day, go, open, save } = useStore()
@@ -31,19 +31,10 @@ export function DeckPage({ id }: { id: string }) {
 
   const due = counts.due.length + counts.missed.length
   const newCard = () => open({ deckId: id, templateId })
-  const addSubdeck = () => {
-    const child = { id: crypto.randomUUID(), name: '', parentId: id, sort: Object.keys(db.deck).length }
-    save('deck', child)
-    go({ name: 'deck', id: child.id })
-  }
   const addTemplate = () => {
     const template = newTemplate()
     save('template', template)
     go({ name: 'templates', id: template.id })
-  }
-  const trash = () => {
-    save('deck', { ...deck, trashed: true })
-    go({ name: 'home' })
   }
   return (
     <section>
@@ -66,9 +57,7 @@ export function DeckPage({ id }: { id: string }) {
           <button className="primary" onClick={() => go({ name: 'study', mode: 'due', deckId: id })}><Icon name="review" /> Review <b className="count">{due}</b></button>
         )}
         <Menu label="Deck options" icon="dots" className="ghost">
-          <button onClick={addSubdeck}><Icon name="plus" /><span>New subdeck</span></button>
-          <button onClick={() => save('deck', { ...deck, archived: !deck.archived })}><Icon name="archive" /><span>{deck.archived ? 'Unarchive' : 'Archive'}</span></button>
-          <button onClick={trash}><Icon name="trash" /><span>Move to Trash</span></button>
+          <DeckActions deck={deck} onTrash={() => go({ name: 'home' })} />
         </Menu>
       </header>
       <div className="tabs">
@@ -93,6 +82,26 @@ export function DeckPage({ id }: { id: string }) {
   )
 }
 
+/** The items of a deck's options menu. */
+export function DeckActions({ deck, onTrash }: { deck: Deck; onTrash: () => void }) {
+  const { db, go, save } = useStore()
+  const addSubdeck = () => {
+    const child = { id: crypto.randomUUID(), name: '', parentId: deck.id, sort: Object.keys(db.deck).length }
+    save('deck', child)
+    go({ name: 'deck', id: child.id })
+  }
+  return (
+    <>
+      <button onClick={addSubdeck}><Icon name="plus" /><span>New subdeck</span></button>
+      <button onClick={() => save('deck', { ...deck, archived: !deck.archived })}><Icon name="archive" /><span>{deck.archived ? 'Unarchive' : 'Archive'}</span></button>
+      <button onClick={() => {
+        save('deck', { ...deck, trashed: true })
+        onTrash()
+      }}><Icon name="trash" /><span>Move to Trash</span></button>
+    </>
+  )
+}
+
 export function cardStatus(card: Card, templates: Db['template'], day: Day) {
   if (card.archived) return 'Archived'
   const all = tracks(cardText(card, templates))
@@ -109,6 +118,7 @@ const PAGE = 200
 export function CardList({ cards, day, showDeck, children }: { cards: Card[]; day: Day; showDeck?: boolean; children?: ReactNode }) {
   const { db, open } = useStore()
   const [limit, setLimit] = useState(PAGE)
+  const [menu, setMenu] = useState<Point & { id: string }>()
   if (!cards.length && !children) return <p className="empty">No cards here.</p>
   return (
     <>
@@ -118,7 +128,8 @@ export function CardList({ cards, day, showDeck, children }: { cards: Card[]; da
           const [front, ...hidden] = sides(cardText(card, db.template))
           const status = cardStatus(card, db.template, day)
           return (
-            <li key={card.id} className={card.archived ? 'tile dim' : 'tile'}>
+            <li key={card.id} className={card.archived ? 'tile dim' : 'tile'}
+              onAuxClick={(e) => e.button === 2 && setMenu({ id: card.id, x: e.clientX, y: e.clientY })}>
               <div className="front" inert><Markdown text={front} /></div>
               {!!hidden.length && <small className="hidden-sides">+ {hidden.length} hidden {hidden.length === 1 ? 'side' : 'sides'}</small>}
               <small className={`status ${status === 'New' ? 'new' : ''}`}>{status}{showDeck && ` · ${db.deck[card.deckId]?.name || 'Untitled deck'}`}</small>
@@ -127,6 +138,7 @@ export function CardList({ cards, day, showDeck, children }: { cards: Card[]; da
           )
         })}
       </ul>
+      {menu && db.card[menu.id] && <CardContextMenu card={db.card[menu.id]} at={menu} />}
       {cards.length > limit && <button onClick={() => setLimit(limit + PAGE)}>Show more ({cards.length - limit} left)</button>}
     </>
   )

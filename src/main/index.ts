@@ -1,9 +1,11 @@
 import { app, BrowserWindow, dialog, ipcMain, protocol, shell } from 'electron'
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { toDay } from '../core/schedule.ts'
 import type { Db, Kind, Kinds, Ref } from '../core/types.ts'
-import { parseMochi } from './mochi.ts'
+import { parseMochi, writeMochi } from './mochi.ts'
+import { downloadUpdate, installUpdate } from './update.ts'
 
 const KINDS: Kind[] = ['deck', 'card', 'template']
 const MIME: Record<string, string> = {
@@ -18,6 +20,7 @@ if (!app.requestSingleInstanceLock()) app.exit()
 protocol.registerSchemesAsPrivileged([{ scheme: 'media', privileges: { secure: true, stream: true } }])
 
 let window: BrowserWindow | undefined
+let installOnClose = false
 
 function openDatabase() {
   const db = new DatabaseSync(join(app.getPath('userData'), 'cards.db'))
@@ -42,6 +45,7 @@ function openDatabase() {
   const all = db.prepare('SELECT kind, id, json FROM docs')
   const putMedia = db.prepare('INSERT OR IGNORE INTO media VALUES (?, ?)')
   const getMedia = db.prepare('SELECT body FROM media WHERE name = ?')
+  const allMedia = db.prepare('SELECT name, body FROM media')
 
   return {
     transaction,
@@ -57,7 +61,8 @@ function openDatabase() {
     remove: (refs: Ref[]) => transaction(() => refs.forEach((r) => del.run(r.kind, r.id))),
     has: (kind: Kind, id: string) => !!has.get(kind, id),
     putMedia: (name: string, body: Uint8Array) => void putMedia.run(name, body),
-    getMedia: (name: string) => getMedia.get(name)?.body as Uint8Array<ArrayBuffer> | undefined
+    getMedia: (name: string) => getMedia.get(name)?.body as Uint8Array<ArrayBuffer> | undefined,
+    allMedia: () => new Map(allMedia.all().map((row) => [row.name as string, row.body as Uint8Array]))
   }
 }
 
@@ -96,6 +101,26 @@ async function importMochi(db: ReturnType<typeof openDatabase>): Promise<string 
   return `Imported ${count('deck')} decks, ${count('card')} cards and ${count('template')} templates.`
 }
 
+async function exportMochi(db: ReturnType<typeof openDatabase>): Promise<string | null> {
+  const { filePath } = await dialog.showSaveDialog(window!, {
+    defaultPath: `mochi-clone-${toDay(new Date())}.mochi`,
+    filters: [{ name: 'Mochi export', extensions: ['mochi'] }]
+  })
+  if (!filePath) return null
+  const { deck, card, template } = db.load()
+  const [decks, cards, templates] = [Object.values(deck), Object.values(card), Object.values(template)]
+  writeFileSync(filePath, writeMochi({ decks, cards, templates, media: db.allMedia() }))
+  return `Exported ${decks.length} decks, ${cards.length} cards and ${templates.length} templates.`
+}
+
+async function update(): Promise<string | null> {
+  const result = await downloadUpdate(window!)
+  if (result !== true) return result
+  installOnClose = true
+  window!.close()
+  return null
+}
+
 function createWindow() {
   window = new BrowserWindow({
     width: 1100,
@@ -120,7 +145,9 @@ function createWindow() {
       cancelId: 0
     })
     if (choice === 1) e.preventDefault()
+    else installOnClose = false
   })
+  window.on('closed', () => installOnClose && installUpdate())
   const dev = process.env.ELECTRON_RENDERER_URL
   if (dev) window.loadURL(dev)
   else window.loadFile(join(__dirname, '../renderer/index.html'))
@@ -138,6 +165,8 @@ app.whenReady().then(() => {
   ipcMain.handle('put', (_, kind, doc) => db.put(kind, doc))
   ipcMain.handle('remove', (_, refs) => db.remove(refs))
   ipcMain.handle('import', () => importMochi(db))
+  ipcMain.handle('export', () => exportMochi(db))
+  ipcMain.handle('update', () => update())
   createWindow()
   app.on('activate', () => BrowserWindow.getAllWindows().length || createWindow())
 })
