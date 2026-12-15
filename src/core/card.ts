@@ -38,8 +38,6 @@ export function tracks(text: string): string[] {
   return numbers.size ? [...numbers].sort((a, b) => Number(a) - Number(b)) : ['']
 }
 
-export const hasHidden = (text: string, track: string) => [...text.matchAll(CLOZE)].some((m) => (m[1] ?? '') === track)
-
 /** The deck followed by its parents. */
 export function deckPath(id: string | undefined, decks: Db['deck']): Deck[] {
   const path: Deck[] = []

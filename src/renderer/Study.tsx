@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { cardText, hasHidden, queues, sides, type Item } from '../core/card.ts'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { cardText, queues, sides, type Item } from '../core/card.ts'
 import { forget, learn, remember } from '../core/schedule.ts'
 import type { Card } from '../core/types.ts'
 import { CardMenu } from './CardModal.tsx'
@@ -59,11 +59,26 @@ type FlashcardProps = { card: Card; edit: () => void; text: string; track: strin
 function Flashcard({ card, edit, text, track, isNew, answer }: FlashcardProps) {
   const all = sides(text)
   const [shown, setShown] = useState(1)
-  const [revealed, setRevealed] = useState(false)
-  const hidden = !revealed && all.slice(0, shown).some((s) => hasHidden(s, track))
+  // Positions of the hidden texts already opened, in reading order.
+  const [opened, setOpened] = useState<number[]>([])
+  const [hidden, setHidden] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const clozes = () => [...root.current!.querySelectorAll('.cloze.hidden')]
   const finished = !hidden && shown === all.length
 
-  const next = () => (hidden ? setRevealed(true) : setShown((n) => Math.min(n + 1, all.length)))
+  useLayoutEffect(() => {
+    const found = clozes()
+    found.forEach((el, i) => el.classList.toggle('shown', opened.includes(i)))
+    setHidden(found.some((_, i) => !opened.includes(i)))
+  })
+  const next = () => {
+    if (hidden) setOpened([...opened, clozes().findIndex((_, i) => !opened.includes(i))])
+    else setShown((n) => Math.min(n + 1, all.length))
+  }
+  const openAt = (target: EventTarget) => {
+    const i = clozes().indexOf((target as HTMLElement).closest('.cloze.hidden')!)
+    if (i >= 0) setOpened([...opened, i])
+  }
   const run = (key: string) => {
     if (key === ' ' && !finished) next()
     else if (finished && isNew && (key === ' ' || key === '2')) answer(learn)
@@ -85,9 +100,9 @@ function Flashcard({ card, edit, text, track, isNew, answer }: FlashcardProps) {
   })
   return (
     <>
-      <div className="card" aria-live="polite">
+      <div className="card" aria-live="polite" ref={root} onClick={(e) => openAt(e.target)} onKeyDown={(e) => e.key === 'Enter' && openAt(e.target)}>
         <CardMenu card={card} onEdit={edit} />
-        {all.slice(0, shown).map((side, i) => <Markdown key={i} text={side} track={track} revealed={revealed} />)}
+        {all.slice(0, shown).map((side, i) => <Markdown key={i} text={side} track={track} />)}
       </div>
       <div className="answers">
         {!finished && <button className="primary" onClick={next}>{hidden ? 'Show hidden text' : 'Show next side'} <kbd>Space</kbd></button>}

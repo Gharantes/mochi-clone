@@ -64,7 +64,7 @@ md.renderer.rules.link_open = (tokens, i, options, _env, self) => {
 }
 
 /** Renders card text. `track` is the cloze group to hide; leave it out to show everything. */
-export function Markdown({ text, track, revealed }: { text: string; track?: string; revealed?: boolean }) {
+export function Markdown({ text, track }: { text: string; track?: string }) {
   const { db, go, open } = useStore()
   const html = useMemo(() => {
     const link: Env['link'] = (target) => {
@@ -83,11 +83,11 @@ export function Markdown({ text, track, revealed }: { text: string; track?: stri
       const id = link.dataset.id!
       if (link.dataset.kind === 'deck') go({ name: 'deck', id })
       else open({ id, deckId: db.card[id].deckId })
-    } else el.closest('.cloze.hidden')?.classList.add('shown')
+    }
   }
   return (
     <div
-      className={`markdown ${revealed ? 'revealed' : ''}`}
+      className="markdown"
       dangerouslySetInnerHTML={html}
       onClick={activate}
       onKeyDown={(e) => e.key === 'Enter' && activate(e)}

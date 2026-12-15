@@ -166,5 +166,3 @@ progress::-webkit-progress-value { background: var(--badge); border-radius: 3px;
 .cloze { border-bottom: 2px solid var(--accent); }
 .cloze.hidden:not(.shown) { background: var(--accent); border-radius: 4px; cursor: pointer; }
 .cloze.hidden:not(.shown) > span { visibility: hidden; }
-.revealed .cloze.hidden { background: none; border-radius: 0; cursor: auto; }
-.revealed .cloze.hidden > span { visibility: visible; }
