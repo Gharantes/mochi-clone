@@ -42,8 +42,7 @@ export function Study({ mode, deckId }: { mode: 'fresh' | 'due'; deckId?: string
     <section className="study">
       <header className="top">
         <button className="ghost" aria-label="Stop" title="Stop" onClick={back}><Icon name="back" /></button>
-        <Icon name="deck" />
-        <span>{db.deck[item.card.deckId]?.name || 'Untitled deck'}</span>
+        <span className="path"><button className="ghost" title="Go to deck" onClick={() => go({ name: 'deck', id: item.card.deckId })}><Icon name="deck" /> {db.deck[item.card.deckId]?.name || 'Untitled deck'}</button></span>
         <span className="space" />
         <span>{mode === 'fresh' ? 'New' : missedRound ? 'Missed' : 'Review'}: {items.length} left</span>
         <button onClick={() => open({ id: item.card.id, deckId: item.card.deckId, edit: true })}><Icon name="edit" /> Edit</button>
