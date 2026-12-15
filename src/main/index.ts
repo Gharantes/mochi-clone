@@ -109,6 +109,18 @@ function createWindow() {
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (e) => e.preventDefault())
+  // Fires when a card is being edited and has unsaved changes.
+  window.webContents.on('will-prevent-unload', (e) => {
+    const choice = dialog.showMessageBoxSync(window!, {
+      type: 'question',
+      message: 'Discard changes?',
+      detail: 'The card you are editing has unsaved changes.',
+      buttons: ['Keep editing', 'Discard'],
+      defaultId: 0,
+      cancelId: 0
+    })
+    if (choice === 1) e.preventDefault()
+  })
   const dev = process.env.ELECTRON_RENDERER_URL
   if (dev) window.loadURL(dev)
   else window.loadFile(join(__dirname, '../renderer/index.html'))

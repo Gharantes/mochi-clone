@@ -10,16 +10,19 @@ declare global {
 
 export type Page =
   | { name: 'deck'; id: string }
-  | { name: 'card'; id?: string; deckId: string; templateId?: string }
   | { name: 'study'; mode: 'fresh' | 'due'; deckId?: string }
   | { name: 'templates'; id?: string }
   | { name: 'trash' }
   | { name: 'home' }
 
+/** A card to show; without an id, a new card. */
+export type CardTarget = { id?: string; deckId: string; templateId?: string; edit?: boolean }
+
 export type Store = {
   db: Db
   day: Day
   go: (page: Page) => void
+  open: (card: CardTarget) => void
   save: <K extends Kind>(kind: K, doc: Kinds[K]) => void
   remove: (refs: Ref[]) => void
 }

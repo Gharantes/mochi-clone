@@ -1,21 +1,23 @@
 import { fillTemplate, sides } from '../core/card.ts'
 import type { Field, Template } from '../core/types.ts'
-import { TextEditor } from './CardPage.tsx'
+import { TextEditor } from './CardModal.tsx'
 import { Markdown } from './Markdown.tsx'
 import { useDraft, useStore } from './store.ts'
+
+export const newTemplate = (): Template => ({
+  id: crypto.randomUUID(),
+  name: 'New template',
+  content: '<< Front >>\n---\n<< Back >>',
+  fields: [
+    { id: 'name', name: 'Front', type: 'text' },
+    { id: crypto.randomUUID(), name: 'Back', type: 'text', multiline: true }
+  ]
+})
 
 export function TemplatesPage({ id }: { id?: string }) {
   const { db, go, save } = useStore()
   const add = () => {
-    const template: Template = {
-      id: crypto.randomUUID(),
-      name: 'New template',
-      content: '<< Front >>\n---\n<< Back >>',
-      fields: [
-        { id: 'name', name: 'Front', type: 'text' },
-        { id: crypto.randomUUID(), name: 'Back', type: 'text', multiline: true }
-      ]
-    }
+    const template = newTemplate()
     save('template', template)
     go({ name: 'templates', id: template.id })
   }
@@ -70,7 +72,7 @@ function TemplateEditor({ initial }: { initial: Template }) {
         <button onClick={destroy}>Delete template</button>
       </div>
       <div className="split">
-        <div className="fields">
+        <div className="form">
           <TextEditor value={template.content} onChange={(content) => update({ content })} />
           <h2>Fields</h2>
           {fields.map((f) => (
@@ -83,7 +85,7 @@ function TemplateEditor({ initial }: { initial: Template }) {
                 {!['text', 'boolean', 'number'].includes(f.type) && <option value={f.type}>{f.type} (not supported)</option>}
               </select>
               {f.type === 'text' && (
-                <label className="check"><input type="checkbox" checked={!!f.multiline} onChange={(e) => setField(f.id, { multiline: e.target.checked })} /> Tall</label>
+                <label><input type="checkbox" checked={!!f.multiline} onChange={(e) => setField(f.id, { multiline: e.target.checked })} /> Tall</label>
               )}
               {f.id === 'name' ? <small>Main field</small> : (
                 <button onClick={() => confirm(`Remove the field "${f.name}"?`) && update({ fields: fields.filter((x) => x.id !== f.id) })}>Remove</button>

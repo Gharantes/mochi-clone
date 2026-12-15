@@ -4,11 +4,12 @@ import { forget, learn, remember } from '../core/schedule.ts'
 import type { Card } from '../core/types.ts'
 import { Markdown } from './Markdown.tsx'
 import { useStore } from './store.ts'
+import { Icon } from './ui.tsx'
 
 const keyOf = (item: Item) => `${item.card.id} ${item.track}`
 
 export function Study({ mode, deckId }: { mode: 'fresh' | 'due'; deckId?: string }) {
-  const { db, day, go, save } = useStore()
+  const { db, day, go, open, save } = useStore()
   const queue = useMemo(() => queues(db, day, deckId), [db, day, deckId])
   // Cards answered or skipped in this session go to the back of the queue.
   const seen = useRef(new Map<string, number>())
@@ -39,13 +40,15 @@ export function Study({ mode, deckId }: { mode: 'fresh' | 'due'; deckId?: string
   }
   return (
     <section className="study">
-      <div className="bar">
-        <button onClick={back}>Stop</button>
-        <span className="path">{db.deck[item.card.deckId]?.name}</span>
+      <header className="top">
+        <button className="ghost" aria-label="Stop" title="Stop" onClick={back}><Icon name="back" /></button>
+        <Icon name="deck" />
+        <span>{db.deck[item.card.deckId]?.name || 'Untitled deck'}</span>
         <span className="space" />
         <span>{mode === 'fresh' ? 'New' : missedRound ? 'Missed' : 'Review'}: {items.length} left</span>
-        <button onClick={() => go({ name: 'card', id: item.card.id, deckId: item.card.deckId })}>Edit</button>
-      </div>
+        <button onClick={() => open({ id: item.card.id, deckId: item.card.deckId, edit: true })}><Icon name="edit" /> Edit</button>
+      </header>
+      <progress aria-label="Progress" value={turn} max={turn + items.length} />
       <Flashcard key={`${keyOf(item)} ${turn}`} text={cardText(item.card, db.template)} track={item.track} isNew={mode === 'fresh'} answer={answer} />
     </section>
   )
@@ -72,7 +75,7 @@ function Flashcard({ text, track, isNew, answer }: FlashcardProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
-      if ((e.target as HTMLElement).closest('input, textarea, select, audio, video')) return
+      if ((e.target as HTMLElement).closest('input, textarea, select, audio, video') || document.querySelector('dialog[open]')) return
       if (e.key === ' ' && (e.target as HTMLElement).closest('button')) return
       if (run(e.key)) e.preventDefault()
     }
@@ -88,8 +91,8 @@ function Flashcard({ text, track, isNew, answer }: FlashcardProps) {
         {!finished && <button className="primary" onClick={next}>{hidden ? 'Show hidden text' : 'Show next side'} <kbd>Space</kbd></button>}
         {finished && !isNew && (
           <>
-            <button className="forgot" onClick={() => answer(forget)}>Forgot <kbd>1</kbd></button>
-            <button className="remembered" onClick={() => answer(remember)}>Remembered <kbd>2</kbd></button>
+            <button className="forgot" onClick={() => answer(forget)}><Icon name="close" /> Forgot <kbd>1</kbd></button>
+            <button className="remembered" onClick={() => answer(remember)}><Icon name="check" /> Remembered <kbd>2</kbd></button>
           </>
         )}
         {finished && isNew && <button className="primary" onClick={() => answer(learn)}>Add to reviews <kbd>Space</kbd></button>}

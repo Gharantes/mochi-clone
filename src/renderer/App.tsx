@@ -2,18 +2,20 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { deckPath, queues, search } from '../core/card.ts'
 import { toDay } from '../core/schedule.ts'
 import type { Db, Deck } from '../core/types.ts'
-import { CardPage } from './CardPage.tsx'
+import { CardModal } from './CardModal.tsx'
 import { CardList, DeckPage } from './DeckPage.tsx'
-import { StoreContext, useStore, type Page, type Store } from './store.ts'
+import { StoreContext, useStore, type CardTarget, type Page, type Store } from './store.ts'
 import { Study } from './Study.tsx'
 import { TemplatesPage } from './TemplatesPage.tsx'
 import { TrashPage } from './TrashPage.tsx'
+import { Icon, type IconName } from './ui.tsx'
 
 const fail = (e: unknown) => alert(`Could not save or load your data.\n\n${e instanceof Error ? e.message : e}`)
 
 export function App() {
   const [db, setDb] = useState<Db>()
   const [page, setPage] = useState<Page>({ name: 'home' })
+  const [modal, setModal] = useState<CardTarget>()
   const [query, setQuery] = useState('')
   const [day, setDay] = useState(() => toDay(new Date()))
 
@@ -26,6 +28,7 @@ export function App() {
 
   const go = useCallback((next: Page) => {
     setQuery('')
+    setModal(undefined)
     setPage(next)
   }, [])
   const save = useCallback<Store['save']>((kind, doc) => {
@@ -41,7 +44,7 @@ export function App() {
     })
     window.api.remove(refs).catch(fail)
   }, [])
-  const store = useMemo(() => db && { db, day, go, save, remove }, [db, day, go, save, remove])
+  const store = useMemo(() => db && { db, day, go, open: setModal, save, remove }, [db, day, go, save, remove])
   if (!store) return null
 
   const runImport = async () => {
@@ -60,6 +63,7 @@ export function App() {
     <StoreContext value={store}>
       <Sidebar page={page} query={query} setQuery={setQuery} runImport={runImport} />
       <main>{query.trim() ? <Results query={query} /> : <Current page={page} />}</main>
+      {modal && <CardModal key={modal.id ?? 'new'} target={modal} close={() => setModal(undefined)} />}
     </StoreContext>
   )
 }
@@ -67,7 +71,6 @@ export function App() {
 function Current({ page }: { page: Page }) {
   switch (page.name) {
     case 'deck': return <DeckPage key={page.id} id={page.id} />
-    case 'card': return <CardPage key={page.id ?? 'new'} {...page} />
     case 'study': return <Study key={`${page.mode} ${page.deckId}`} mode={page.mode} deckId={page.deckId} />
     case 'templates': return <TemplatesPage id={page.id} />
     case 'trash': return <TrashPage />
@@ -109,11 +112,12 @@ function Sidebar({ page, query, setQuery, runImport }: SidebarProps) {
     save('deck', deck)
     go({ name: 'deck', id: deck.id })
   }
-  const item = (label: string, target: Page, count?: number) => (
+  const item = (label: string, icon: IconName, target: Page, count?: number) => (
     <button className="nav" aria-current={!query && page.name === target.name && !('deckId' in page && page.deckId) &&
       (!('mode' in target) || ('mode' in page && page.mode === target.mode))} onClick={() => go(target)}>
+      <Icon name={icon} />
       <span>{label}</span>
-      {!!count && <b>{count}</b>}
+      {!!count && <b className="count">{count}</b>}
     </button>
   )
   const tree = (parentId?: string) => {
@@ -124,8 +128,9 @@ function Sidebar({ page, query, setQuery, runImport }: SidebarProps) {
           <li key={d.id}>
             <button className={`nav ${d.archived ? 'dim' : ''}`} aria-current={!query && page.name === 'deck' && page.id === d.id}
               onClick={() => go({ name: 'deck', id: d.id })}>
+              <Icon name={d.archived ? 'archive' : 'deck'} />
               <span>{d.name || 'Untitled deck'}</span>
-              {!!dueByDeck[d.id] && <b>{dueByDeck[d.id]}</b>}
+              {!!dueByDeck[d.id] && <b className="count">{dueByDeck[d.id]}</b>}
             </button>
             {tree(d.id)}
           </li>
@@ -136,15 +141,21 @@ function Sidebar({ page, query, setQuery, runImport }: SidebarProps) {
 
   return (
     <aside>
-      <input type="search" placeholder="Search cards" aria-label="Search cards" value={query} onChange={(e) => setQuery(e.target.value)} />
-      {item('Review', { name: 'study', mode: 'due' }, counts.due.length + counts.missed.length)}
-      {item('New cards', { name: 'study', mode: 'fresh' }, counts.fresh.length)}
-      <h2>Decks <button onClick={addDeck} aria-label="New deck" title="New deck">+</button></h2>
-      <nav>{tree()}</nav>
+      <label className="search">
+        <Icon name="search" />
+        <input type="search" placeholder="Search" aria-label="Search cards" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </label>
+      {item('Review', 'review', { name: 'study', mode: 'due' }, counts.due.length + counts.missed.length)}
+      {item('New cards', 'fresh', { name: 'study', mode: 'fresh' }, counts.fresh.length)}
+      <h2>Decks</h2>
+      <nav>
+        {tree()}
+        <button className="nav dim" onClick={addDeck}><Icon name="plus" /><span>New Deck</span></button>
+      </nav>
       <footer>
-        {item('Templates', { name: 'templates' })}
-        {item('Trash', { name: 'trash' })}
-        <button className="nav" onClick={runImport}>Import .mochi file</button>
+        {item('Templates', 'template', { name: 'templates' })}
+        <button className="nav" onClick={runImport}><Icon name="import" /><span>Import</span></button>
+        {item('Trash', 'trash', { name: 'trash' })}
       </footer>
     </aside>
   )
